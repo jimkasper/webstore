@@ -1,18 +1,21 @@
 import { prisma } from '@/lib/prisma'
 
-export default async function AccountPage({ searchParams }: { searchParams: { email?: string } }) {
-  if (!searchParams.email) return (
+export default async function AccountPage({ searchParams }: { searchParams: { email?: string; order?: string } }) {
+  if (!searchParams.email || !searchParams.order) return (
     <div style={{ maxWidth: 400, margin: '4rem auto' }}>
       <h1 style={{ fontWeight: 700, marginBottom: '1rem' }}>My Account</h1>
       <form style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
         <input name="email" type="email" placeholder="Your order email" style={{ padding: '0.5rem 0.75rem', border: '1px solid var(--color-border)', borderRadius: 'var(--radius)' }} />
+        <input name="order" placeholder="Order code from your confirmation email" style={{ padding: '0.5rem 0.75rem', border: '1px solid var(--color-border)', borderRadius: 'var(--radius)' }} />
         <button type="submit" style={{ padding: '0.625rem', background: 'var(--color-accent)', color: '#fff', border: 'none', borderRadius: 'var(--radius)', fontWeight: 600 }}>View Orders</button>
       </form>
     </div>
   )
 
   const orders = await prisma.order.findMany({
-    where: { customerEmail: searchParams.email },
+    // An email alone would show anyone's orders and download links, so the
+    // full order code from the confirmation email is required too.
+    where: { customerEmail: searchParams.email, id: searchParams.order },
     orderBy: { createdAt: 'desc' },
     include: { items: { include: { downloads: true } } },
   })

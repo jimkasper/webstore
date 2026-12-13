@@ -51,28 +51,42 @@ export default function CheckoutPage({ searchParams }: { searchParams: { ref?: s
     setLoadingRates(false)
   }
 
-  async function placeOrder(paymentRef: string) {
+  // The server prices the order from its own records; the browser sends only
+  // what is in the cart, the address and the chosen shipping service.
+  async function createOrder(): Promise<{ orderId: string; total: number } | null> {
     const storedAffiliate = localStorage.getItem('affiliateCode')
-    const res = await fetch('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items, customerEmail: info.email, customerName: `${info.firstName} ${info.lastName}`, shippingAddress: info, paymentMethod: payMethod, paymentRef, subtotal, tax: 0, shipping: shippingCost, total, discountCode: discount || null, affiliateCode: storedAffiliate || null }) })
-    if (res.ok) { localStorage.removeItem('cart'); localStorage.removeItem('affiliateCode'); setStep('complete') }
+    const res = await fetch('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: items.map(i => ({ productId: i.productId, variantId: i.variantId, quantity: i.quantity })), customerEmail: info.email, customerName: `${info.firstName} ${info.lastName}`, shippingAddress: info, paymentMethod: payMethod, shippingService: selectedRate?.service ?? null, discountCode: discount || null, affiliateCode: storedAffiliate || null }) })
+    if (!res.ok) { alert((await res.json().catch(() => ({}))).error ?? 'Could not place the order.'); return null }
+    return res.json()
   }
+
+  function orderPlaced() { localStorage.removeItem('cart'); localStorage.removeItem('affiliateCode'); setStep('complete') }
 
   async function handleStripeSubmit(e: React.FormEvent) {
     e.preventDefault(); setProcessing(true)
-    const { clientSecret } = await (await fetch('/api/stripe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount: Math.round(total * 100), currency: 'usd' }) })).json()
-    await placeOrder(clientSecret); setProcessing(false)
+    const order = await createOrder()
+    if (order) {
+      const { clientSecret } = await (await fetch('/api/stripe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId: order.orderId }) })).json()
+      // TODO: confirm the card with Stripe Elements using clientSecret. The
+      // order becomes PAID only when Stripe's webhook reports success.
+      if (clientSecret) orderPlaced()
+    }
+    setProcessing(false)
   }
 
   async function handleBTCPay() {
     setProcessing(true)
-    const { checkoutLink } = await (await fetch('/api/btcpay', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount: total, currency: 'USD', orderId: `cart-${Date.now()}` }) })).json()
+    const order = await createOrder()
+    if (!order) { setProcessing(false); return }
+    const { checkoutLink } = await (await fetch('/api/btcpay', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId: order.orderId }) })).json()
+    localStorage.removeItem('cart')
     window.location.href = checkoutLink
   }
 
   if (step === 'complete') return (
     <div style={{ maxWidth: 600, margin: '4rem auto', textAlign: 'center' }}>
-      <h1 style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--color-success)', marginBottom: '1rem' }}>Order Confirmed!</h1>
-      <p style={{ color: 'var(--color-muted)', marginBottom: '1.5rem' }}>A confirmation has been sent to {info.email}.</p>
+      <h1 style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--color-success)', marginBottom: '1rem' }}>Order placed</h1>
+      <p style={{ color: 'var(--color-muted)', marginBottom: '1.5rem' }}>We&apos;ll email {info.email} as soon as your payment is confirmed.</p>
       <a href="/" style={{ color: 'var(--color-accent)' }}>Continue shopping</a>
     </div>
   )

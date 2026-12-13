@@ -5,11 +5,12 @@ export async function POST(req: NextRequest) {
   const { code } = await req.json()
   const affiliate = await prisma.affiliate.findUnique({ where: { code } })
   if (!affiliate || !affiliate.active) return NextResponse.json({ error: 'Invalid code' }, { status: 404 })
-  const ip = req.headers.get('x-forwarded-for') ?? req.headers.get('x-real-ip') ?? undefined
-  await prisma.affiliateClick.create({ data: { affiliateId: affiliate.id, ip } })
+  // No IP address is stored: a click count is all affiliate payouts need.
+  await prisma.affiliateClick.create({ data: { affiliateId: affiliate.id } })
   return NextResponse.json({ ok: true })
 }
 
+// Admin only (middleware.ts).
 export async function GET(req: NextRequest) {
   const code = req.nextUrl.searchParams.get('code')
   if (!code) return NextResponse.json({ error: 'Missing code' }, { status: 400 })
